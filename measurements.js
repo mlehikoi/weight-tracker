@@ -5,6 +5,23 @@ const args = process.argv.slice(2);
 let limit = 0;
 let outputFile;
 let csvOutput = false;
+let afterDate;
+let beforeDate;
+const usage = 'Usage: node measurements.js [--limit positive-integer] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--csv | --output file.xlsx]';
+
+const parseDate = (value, option) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) {
+    throw new Error(`${option} must be a valid date in YYYY-MM-DD format`);
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  if (date.toISOString().slice(0, 10) !== value) {
+    throw new Error(`${option} must be a valid date in YYYY-MM-DD format`);
+  }
+
+  return date.toISOString();
+};
 
 for (let i = 0; i < args.length; i += 1) {
   const option = args[i];
@@ -14,23 +31,31 @@ for (let i = 0; i < args.length; i += 1) {
     limit = Number(value);
 
     if (value === undefined || !Number.isSafeInteger(limit) || limit < 1) {
-      throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
+      throw new Error(usage);
     }
   } else if (option === '--output') {
     outputFile = args[++i];
 
     if (!outputFile) {
-      throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
+      throw new Error(usage);
     }
 
     if (!outputFile.toLowerCase().endsWith('.xlsx')) {
       throw new Error('Output file must have a .xlsx extension');
     }
+  } else if (option === '--after') {
+    afterDate = parseDate(args[++i], option);
+  } else if (option === '--before') {
+    beforeDate = parseDate(args[++i], option);
   } else if (option === '--csv') {
     csvOutput = true;
   } else {
-    throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
+    throw new Error(usage);
   }
+}
+
+if (afterDate && beforeDate && afterDate >= beforeDate) {
+  throw new Error('--after must be earlier than --before');
 }
 
 if (csvOutput && outputFile) {
@@ -101,7 +126,13 @@ const measurements = data.body.measuregrps
     return row;
   })
   // Filter out empty rows
-  .filter(row => row.weight !== undefined && row.fatMass !== undefined)
+  .filter(
+    row =>
+      row.weight !== undefined &&
+      row.fatMass !== undefined &&
+      (!afterDate || row.date > afterDate) &&
+      (!beforeDate || row.date < beforeDate)
+  )
 
   // Sort and limit
   .sort((a, b) => a.date.localeCompare(b.date))
