@@ -1,5 +1,20 @@
 import { readFile } from 'node:fs/promises';
 
+const args = process.argv.slice(2);
+let limit = 0;
+
+if (args.length > 0) {
+  if (args.length !== 2 || args[0] !== '--limit') {
+    throw new Error('Usage: node measurements.js [--limit positive-integer]');
+  }
+
+  limit = Number(args[1]);
+
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error('Usage: node measurements.js [--limit positive-integer]');
+  }
+}
+
 // Load credentials
 const { access_token: accessToken } = JSON.parse(
   await readFile('tokens.json', 'utf8')
@@ -16,7 +31,7 @@ const response = await fetch(`${apiUrl}/measure`, {
   },
   body: new URLSearchParams({
     action: 'getmeas',
-    meastype: '1,2,5,6,8,9,10,11,12,54',
+    meastype: '1,5,6,8,11',
     category: '1'
   })
 });
@@ -35,15 +50,10 @@ if (data.status !== 0) {
 // Extract measurements
 const measurementColumns = {
   1: 'weight',
-  2: 'height',
   5: 'fatFreeMass',
   6: 'bodyFatPercentage',
   8: 'fatMass',
-  9: 'diastolicPressure',
-  10: 'systolicPressure',
-  11: 'heartRate',
-  12: 'temperature',
-  54: 'oxygenSaturation'
+  11: 'heartRate'
 };
 
 const measurements = data.body.measuregrps
@@ -67,7 +77,7 @@ const measurements = data.body.measuregrps
 
   // Sort and limit
   .sort((a, b) => a.date.localeCompare(b.date))
-  .slice(-10);
+  .slice(-limit);
 
 // Display results
 console.table(measurements);
