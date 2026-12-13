@@ -1,17 +1,32 @@
 import { readFile } from 'node:fs/promises';
+import ExcelJS from 'exceljs';
 
 const args = process.argv.slice(2);
 let limit = 0;
+let outputFile;
 
-if (args.length > 0) {
-  if (args.length !== 2 || args[0] !== '--limit') {
-    throw new Error('Usage: node measurements.js [--limit positive-integer]');
-  }
+for (let i = 0; i < args.length; i += 1) {
+  const option = args[i];
 
-  limit = Number(args[1]);
+  if (option === '--limit') {
+    const value = args[++i];
+    limit = Number(value);
 
-  if (!Number.isSafeInteger(limit) || limit < 1) {
-    throw new Error('Usage: node measurements.js [--limit positive-integer]');
+    if (value === undefined || !Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
+    }
+  } else if (option === '--output') {
+    outputFile = args[++i];
+
+    if (!outputFile) {
+      throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
+    }
+
+    if (!outputFile.toLowerCase().endsWith('.xlsx')) {
+      throw new Error('Output file must have a .xlsx extension');
+    }
+  } else {
+    throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
   }
 }
 
@@ -79,5 +94,27 @@ const measurements = data.body.measuregrps
   .sort((a, b) => a.date.localeCompare(b.date))
   .slice(-limit);
 
-// Display results
-console.table(measurements);
+// Display or export results
+if (outputFile) {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet('Measurements');
+  const columns = ['date', ...Object.values(measurementColumns)];
+
+  worksheet.columns = columns.map(key => ({
+    header: key === 'date' ? 'date (UTC)' : key,
+    key,
+    width: key === 'date' ? 22 : 20,
+    style: key === 'date' ? { numFmt: 'yyyy-mm-dd hh:mm:ss' } : undefined
+  }));
+  worksheet.addRows(
+    measurements.map(measurement => ({
+      ...measurement,
+      date: new Date(measurement.date)
+    }))
+  );
+
+  await workbook.xlsx.writeFile(outputFile);
+  console.log(`Saved ${measurements.length} measurements to ${outputFile}`);
+} else {
+  console.table(measurements);
+}
