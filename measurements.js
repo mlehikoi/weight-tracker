@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 const args = process.argv.slice(2);
 let limit = 0;
 let outputFile;
+let csvOutput = false;
 
 for (let i = 0; i < args.length; i += 1) {
   const option = args[i];
@@ -13,21 +14,27 @@ for (let i = 0; i < args.length; i += 1) {
     limit = Number(value);
 
     if (value === undefined || !Number.isSafeInteger(limit) || limit < 1) {
-      throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
+      throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
     }
   } else if (option === '--output') {
     outputFile = args[++i];
 
     if (!outputFile) {
-      throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
+      throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
     }
 
     if (!outputFile.toLowerCase().endsWith('.xlsx')) {
       throw new Error('Output file must have a .xlsx extension');
     }
+  } else if (option === '--csv') {
+    csvOutput = true;
   } else {
-    throw new Error('Usage: node measurements.js [--limit positive-integer] [--output file.xlsx]');
+    throw new Error('Usage: node measurements.js [--limit positive-integer] [--csv | --output file.xlsx]');
   }
+}
+
+if (csvOutput && outputFile) {
+  throw new Error('--csv and --output cannot be used together');
 }
 
 // Load credentials
@@ -46,7 +53,7 @@ const response = await fetch(`${apiUrl}/measure`, {
   },
   body: new URLSearchParams({
     action: 'getmeas',
-    meastype: '1,5,6,8,11',
+    meastype: '1,5,6,8',
     category: '1'
   })
 });
@@ -64,12 +71,16 @@ if (data.status !== 0) {
 
 // Extract measurements
 const measurementColumns = {
-  1: 'weight',
-  5: 'fatFreeMass',
-  6: 'bodyFatPercentage',
-  8: 'fatMass',
-  11: 'heartRate'
+  1: { key: 'weight', header: 'weight (kg)' },
+  5: { key: 'fatFreeMass', header: 'fatFreeMass (kg)' },
+  6: { key: 'bodyFatPercentage', header: 'bodyFatPercentage (%)' },
+  8: { key: 'fatMass', header: 'fatMass (kg)' }
 };
+
+const columns = [
+  { key: 'date', header: 'date (UTC)' },
+  ...Object.values(measurementColumns)
+];
 
 const measurements = data.body.measuregrps
   .map(group => {
@@ -81,7 +92,9 @@ const measurements = data.body.measuregrps
       const column = measurementColumns[measure.type];
 
       if (column) {
-        row[column] = measure.value * 10 ** measure.unit;
+        row[column.key] = Number(
+          (measure.value * 10 ** measure.unit).toFixed(2)
+        );
       }
     }
 
@@ -95,13 +108,24 @@ const measurements = data.body.measuregrps
   .slice(-limit);
 
 // Display or export results
-if (outputFile) {
+if (csvOutput) {
+  const escapeCsv = value => {
+    const text = value === undefined || value === null ? '' : String(value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const rows = measurements.map(measurement =>
+    columns.map(column => escapeCsv(measurement[column.key])).join(',')
+  );
+
+  process.stdout.write(
+    `${[columns.map(column => column.header).map(escapeCsv).join(','), ...rows].join('\r\n')}\r\n`
+  );
+} else if (outputFile) {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Measurements');
-  const columns = ['date', ...Object.values(measurementColumns)];
 
-  worksheet.columns = columns.map(key => ({
-    header: key === 'date' ? 'date (UTC)' : key,
+  worksheet.columns = columns.map(({ key, header }) => ({
+    header,
     key,
     width: key === 'date' ? 22 : 20,
     style: key === 'date' ? { numFmt: 'yyyy-mm-dd hh:mm:ss' } : undefined
@@ -116,5 +140,11 @@ if (outputFile) {
   await workbook.xlsx.writeFile(outputFile);
   console.log(`Saved ${measurements.length} measurements to ${outputFile}`);
 } else {
-  console.table(measurements);
+  console.table(
+    measurements.map(measurement =>
+      Object.fromEntries(
+        columns.map(({ key, header }) => [header, measurement[key]])
+      )
+    )
+  );
 }
